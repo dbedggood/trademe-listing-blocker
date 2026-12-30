@@ -7,7 +7,8 @@
   const PAGE_CHROME = `h1, form, nav, header, footer, main, select, input:not([type=checkbox]), tm-core-map, cdk-virtual-scroll-viewport, ${PIN}, .tm-core-marker-dropdown__icon`;
 
   const ignored = new Set();
-  const searches = []; // recent search results as [{ id, x, y }], newest first
+  const searches = []; // recent results as Map of location -> { location, x, y, ids }, newest first
+  const pinLocations = new WeakMap();
   let scheduled = false;
 
   const pathId = (path) => path.match(LISTING_PATH)?.[1];
@@ -121,10 +122,10 @@
     const groups = new Map();
     for (const [id, lat, lng] of listings) {
       const key = `${lat},${lng}`;
-      if (!groups.has(key)) groups.set(key, { ...project(lat, lng), ids: [] });
+      if (!groups.has(key)) groups.set(key, { location: key, ...project(lat, lng), ids: [] });
       groups.get(key).ids.push(id);
     }
-    return [...groups.values()];
+    return groups;
   }
 
   function bounds(points) {
@@ -135,7 +136,7 @@
     return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
   }
 
-  // Returns the group at each pin, or null unless every pin lines up with one.
+  // Returns the location of each pin, or null unless every pin lines up with one.
   // Position, not DOM order: the site reuses pins between searches.
   function matchPins(pins, groups) {
     if (!pins.length || pins.length !== groups.length) return null;
@@ -144,7 +145,7 @@
     const scale = from.width > from.height ? to.width / from.width
       : from.height ? to.height / from.height : 0;
     const placed = groups.map((g) => ({
-      ids: g.ids,
+      location: g.location,
       x: (g.x - from.x) * scale + to.x,
       y: (g.y - from.y) * scale + to.y,
     }));
@@ -157,7 +158,7 @@
         if (distance < bestDistance) [best, bestDistance] = [group, distance];
       }
       if (!best) return null;
-      matches.push(best);
+      matches.push(best.location);
     }
     return matches;
   }
@@ -165,20 +166,25 @@
   function updatePins() {
     const elements = [...document.querySelectorAll(PIN)];
     if (!elements.length) return;
+    // A pin's bottom centre marks the spot. Its corner won't do, as pins vary in size.
     const pins = elements.map((el) => ({
-      x: parseFloat(el.style.left),
-      y: parseFloat(el.style.top),
+      x: parseFloat(el.style.left) + el.offsetWidth / 2,
+      y: parseFloat(el.style.top) + el.offsetHeight,
     }));
-    let matches = null;
     for (const groups of searches) {
-      matches = matchPins(pins, groups);
-      if (matches) break;
+      const matches = matchPins(pins, [...groups.values()]);
+      if (!matches) continue;
+      // Each pin element stays at one location for life, so remember it: positions
+      // become too coarse to match when zoomed far in.
+      elements.forEach((el, i) => pinLocations.set(el, matches[i]));
+      break;
     }
-    elements.forEach((el, i) => {
+    for (const el of elements) {
+      const location = pinLocations.get(el);
+      const group = searches.find((groups) => groups.has(location))?.get(location);
       // A pin can stand for several listings, e.g. flats in one building.
-      el.toggleAttribute('data-tmlb-ignored-pin',
-        matches?.[i].ids.every((id) => ignored.has(id)) ?? false);
-    });
+      el.toggleAttribute('data-tmlb-ignored-pin', group?.ids.every((id) => ignored.has(id)) ?? false);
+    }
   }
 
   function scan() {

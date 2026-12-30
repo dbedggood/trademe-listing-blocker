@@ -126,15 +126,16 @@ for (const source of ['response', 'state']) test(`greys map pins by position, us
   await page.evaluate(async ([popup, useFetch]) => {
     if (useFetch) await (await fetch('https://api.trademe.co.nz/v1/search/property/rental.json')).json();
     const merc = (lat) => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360));
-    const pin = (name, lat, lng) => {
+    // Like the site: the pin's bottom centre marks the spot, whatever its size.
+    const pin = (name, lat, lng, w = 40, h = 49) => {
       const el = document.createElement('tm-core-marker-dropdown');
       el.id = name;
-      el.style.cssText = `position:absolute;left:${lng * Math.PI / 180 * 2000 - 5900}px;top:${-merc(lat) * 2000 - 1200}px`;
+      el.style.cssText = `position:absolute;width:${w}px;height:${h}px;left:${lng * Math.PI / 180 * 2000 - 5900 - w / 2}px;top:${-merc(lat) * 2000 - 1200 - h}px`;
       return el;
     };
     const map = document.createElement('tm-core-map');
     // Deliberately not in result order.
-    map.append(pin('chch', -43.53, 172.64), pin('akl', -36.85, 174.76), pin('wlg', -41.29, 174.78));
+    map.append(pin('chch', -43.53, 172.64), pin('akl', -36.85, 174.76), pin('wlg', -41.29, 174.78, 32, 48));
     map.querySelector('#chch').innerHTML = `<div><button><i class="tm-core-marker-dropdown__icon"></i></button><div class="popup">${popup}</div></div>`;
     document.querySelector('main').append(map);
   }, [card(54), source === 'response']);
@@ -143,6 +144,10 @@ for (const source of ['response', 'state']) test(`greys map pins by position, us
   ids, { timeout: 5000 });
   await grey('akl');
   await toggle(53);
+  await grey('akl,wlg');
+  // Positions get too coarse to match when zoomed far in; matched pins are remembered.
+  await page.evaluate(() => { document.querySelector('#wlg').style.left = '5000px'; });
+  await page.waitForTimeout(200);
   await grey('akl,wlg');
   // An open popup is a card of its own; the pin and map around it are not.
   assert.equal(await page.locator('#chch .popup[data-tmlb-card="54"]').count(), 1);
