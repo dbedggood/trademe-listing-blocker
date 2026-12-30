@@ -1,12 +1,12 @@
-const PREFIX = 'hidden:';
+const PREFIX = 'ignored:';
 
 async function render() {
   const items = Object.entries(await chrome.storage.local.get(null))
     .filter(([key]) => key.startsWith(PREFIX))
-    .sort(([, a], [, b]) => b.hiddenAt - a.hiddenAt);
+    .sort(([, a], [, b]) => b.ignoredAt - a.ignoredAt);
 
   document.getElementById('heading').textContent =
-    items.length ? `Hidden listings (${items.length})` : 'No hidden listings';
+    items.length ? `Ignored listings (${items.length})` : 'No ignored listings';
 
   document.getElementById('list').replaceChildren(
     ...items.map(([key, { title, url }]) => {
@@ -16,7 +16,7 @@ async function render() {
       link.textContent = title || `Listing ${key.slice(PREFIX.length)}`;
 
       const button = document.createElement('button');
-      button.textContent = 'Unhide';
+      button.textContent = 'Restore';
       button.addEventListener('click', () => chrome.storage.local.remove(key));
 
       const row = document.createElement('li');

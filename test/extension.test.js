@@ -13,11 +13,10 @@ const page_ = (ids) => `<!doctype html><body><main><h1>Results</h1>
   <div id="results">${ids.map(card).join('')}</div></main></body>`;
 
 let context, page;
-const visible = () => page.locator('h3:visible').allTextContents();
-const hide = (id) => page.locator(`[data-tmlb-card="${id}"] .tmlb-hide`).click();
-const waitVisible = (expected) => page.waitForFunction(
-  (want) => JSON.stringify([...document.querySelectorAll('h3')]
-    .filter((h) => h.offsetParent).map((h) => h.textContent)) === want,
+const toggle = (id) => page.locator(`[data-tmlb-card="${id}"] > .tmlb-toggle`).click();
+const waitIgnored = (expected) => page.waitForFunction(
+  (want) => JSON.stringify([...document.querySelectorAll('[data-tmlb-ignored] h3')]
+    .map((h) => h.textContent)) === want,
   JSON.stringify(expected), { timeout: 5000 });
 
 before(async () => {
@@ -36,54 +35,66 @@ beforeEach(async () => {
   page = await context.newPage();
 });
 
-test('hides a listing, keeps it hidden after reload, and undoes', async () => {
+test('greys out a listing, persists it across reload, and undoes', async () => {
   await page.goto(`${BASE}/search`);
-  await hide(2);
-  await waitVisible(['House 1', 'House 3']);
-  // The whole grid column goes, leaving no gap.
-  assert.equal(await page.locator('.col:visible').count(), 2);
+  await toggle(2);
+  await waitIgnored(['House 2']);
+  const opacity = (id) => page.locator(`[data-tmlb-card="${id}"] > .card`)
+    .evaluate((el) => getComputedStyle(el).opacity);
+  assert.equal(await opacity(2), '0.3');
+  assert.equal(await opacity(1), '1');
   await page.reload();
-  await waitVisible(['House 1', 'House 3']);
-  await hide(1);
-  await page.getByRole('button', { name: 'Undo' }).click();
-  await waitVisible(['House 1', 'House 3']);
+  await waitIgnored(['House 2']);
+  await toggle(2);
+  await waitIgnored([]);
 });
 
 test('handles results replaced or reused without a page load', async () => {
   await page.goto(`${BASE}/search?ids=10,11`);
-  await hide(10);
-  await waitVisible(['House 11']);
-  await page.evaluate((html) => { document.querySelector('#results').innerHTML = html; }, card(10) + card(12));
-  await waitVisible(['House 12']);
+  await toggle(10);
+  await waitIgnored(['House 10']);
+  await page.evaluate((html) => { document.querySelector('#results').innerHTML = html; }, card(12) + card(10));
+  await waitIgnored(['House 10']);
   await page.evaluate(() => {
-    const el = document.querySelector('.card');
+    const el = document.querySelectorAll('.card')[1];
     el.querySelectorAll('a').forEach((a) => { a.href = a.href.replace('/10', '/13'); });
-    el.querySelector('h3').textContent = 'House 13';
   });
-  await waitVisible(['House 13', 'House 12']);
+  await waitIgnored([]);
 });
 
 test('a single result does not take the page with it', async () => {
   await page.goto(`${BASE}/search?ids=20`);
-  await hide(20);
-  await waitVisible([]);
-  assert.ok(await page.locator('h1').isVisible());
+  await toggle(20);
+  await waitIgnored(['House 20']);
+  assert.equal(await page.locator('[data-tmlb-ignored] h1').count(), 0);
+});
+
+test('does not keep mutating an idle page', async () => {
+  await page.goto(`${BASE}/search`);
+  await toggle(3);
+  await waitIgnored(['House 3']);
+  const mutations = await page.evaluate(() => new Promise((resolve) => {
+    let n = 0;
+    new MutationObserver((m) => { n += m.length; })
+      .observe(document, { childList: true, subtree: true, attributes: true });
+    setTimeout(() => resolve(n), 500);
+  }));
+  assert.equal(mutations, 0);
 });
 
 test('leaves the viewed listing and non-property pages alone', async () => {
   await page.goto(`${BASE}/auckland/listing/30?ids=30,31`);
   await page.locator('[data-tmlb-card="31"]').waitFor();
   assert.equal(await page.locator('[data-tmlb-card="30"]').count(), 0);
-  await page.goto('https://www.trademe.co.nz/a/my-trade-me/watchlist?ids=2,31');
+  await page.goto('https://www.trademe.co.nz/a/my-trade-me/watchlist?ids=3,31');
   await page.waitForTimeout(500);
-  assert.deepEqual(await visible(), ['House 2', 'House 31']);
-  assert.equal(await page.locator('.tmlb-hide').count(), 0);
+  assert.equal(await page.locator('.tmlb-toggle').count(), 0);
 });
 
-test('popup lists hidden listings and unhides them in open tabs', async () => {
+test('popup lists ignored listings and restores them in open tabs', async () => {
   await page.goto(`${BASE}/search?ids=40,41`);
-  await hide(40);
-  await waitVisible(['House 41']);
+  await toggle(40);
+  await waitIgnored(['House 40']);
   const admin = await context.newPage();
   await admin.goto('chrome://extensions');
   const id = await admin.evaluate(async () =>
@@ -95,5 +106,5 @@ test('popup lists hidden listings and unhides them in open tabs', async () => {
   await row.getByRole('button').click();
   await row.waitFor({ state: 'detached' });
   await admin.close();
-  await waitVisible(['House 40', 'House 41']);
+  await waitIgnored([]);
 });

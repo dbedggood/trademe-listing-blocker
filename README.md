@@ -1,10 +1,10 @@
 # trademe-listing-blocker
 
-Chrome extension that hides individual property listings on [Trade Me](https://www.trademe.co.nz/a/property).
+Chrome extension that greys out property listings you want to ignore on [Trade Me](https://www.trademe.co.nz/a/property).
 
-- Each listing card on property pages gets a **Hide** button, with undo.
-- The toolbar popup lists hidden listings and can unhide them.
-- Hidden listings are stored in this browser only (`chrome.storage.local`).
+- Each listing card on property pages gets an **Ignore** button. Click it again to undo.
+- The toolbar popup lists ignored listings and can restore them.
+- Ignored listings are stored in this browser only (`chrome.storage.local`).
 
 ## Install
 

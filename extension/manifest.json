@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Trade Me Listing Blocker",
   "version": "0.1.0",
-  "description": "Hide individual property listings on Trade Me.",
+  "description": "Grey out property listings you want to ignore on Trade Me.",
   "minimum_chrome_version": "105",
   "permissions": ["storage"],
   "action": { "default_popup": "popup.html" },
