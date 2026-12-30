@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "Trade Me Listing Blocker",
+  "version": "0.1.0",
+  "description": "Hide individual property listings on Trade Me.",
+  "minimum_chrome_version": "105",
+  "permissions": ["storage"],
+  "action": { "default_popup": "popup.html" },
+  "content_scripts": [
+    {
+      "matches": ["https://www.trademe.co.nz/*"],
+      "js": ["content.js"],
+      "css": ["content.css"],
+      "run_at": "document_start"
+    }
+  ]
+}

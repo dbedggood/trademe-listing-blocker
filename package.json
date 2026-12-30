@@ -1,0 +1,6 @@
+{
+  "name": "trademe-listing-blocker",
+  "private": true,
+  "scripts": { "test": "node --test test/" },
+  "devDependencies": { "playwright": "1.63.0" }
+}
