@@ -1,42 +1,54 @@
-# trademe-listing-blocker
+# Trade Me Listing Blocker
 
-Chrome extension that greys out [Trade Me property](https://www.trademe.co.nz/a/property) listings you want to ignore, in search results and on the map.
+Tired of seeing the same rentals over and over on Trade Me? This adds an **Ignore** button to every property. Ignored properties turn grey in the search list and on the map, so you can skip straight past them.
 
-Unofficial: not affiliated with Trade Me.
+It's a free add-on for the Chrome browser on a computer. It doesn't work on phones or in the Trade Me app. It isn't made by or connected to Trade Me.
 
-## Install
+## Installing it
 
-Needs Chrome 111 or later.
+You only need to do this once.
 
-1. [Download the ZIP](https://github.com/dbedggood/trademe-listing-blocker/archive/refs/heads/main.zip) and unzip it somewhere permanent. Chrome runs the extension from that folder, so don't delete it. (Or `git clone` this repo.)
-2. Open `chrome://extensions`.
-3. Turn on **Developer mode** (top right).
-4. Click **Load unpacked** and select the `extension` folder inside the unzipped folder.
-5. Reload any Trade Me tabs you already have open.
+1. **[Click here to download it](https://github.com/dbedggood/trademe-listing-blocker/archive/refs/heads/main.zip).** A ZIP file will appear in your Downloads.
+2. **Unzip it.** On Windows, right-click the file and choose **Extract All**. On a Mac, double-click it.
+3. **Move the unzipped folder somewhere safe**, like Documents. Chrome needs it to stay there, so don't delete or move it later.
+4. **Open Chrome's extensions page.** Type `chrome://extensions` into the address bar at the top and press Enter.
+5. **Turn on "Developer mode"** using the switch in the top right corner. This lets Chrome use add-ons that aren't from its store.
+6. **Click "Load unpacked"** in the top left. Open the folder you unzipped, choose the folder inside it called **extension**, and confirm.
+7. **Refresh Trade Me** if you already had it open.
 
-To update, replace the files in the same folder (or `git pull`), click the reload icon on the extension's card in `chrome://extensions`, then reload your Trade Me tabs. Keep the folder in the same place: loading it from a different path can make Chrome treat it as a new extension with an empty list.
+## Using it
 
-## Use
+| Where you are | What to do |
+| --- | --- |
+| **Search list** | Click **Ignore** in the corner of a property. It turns grey. |
+| **Map** | Click a pin, then click **Ignore** on the little box that pops up. The pin turns grey. |
+| **A property's own page** | Click **Ignore** in the bottom left corner of the screen. |
 
-- **Search results:** click **Ignore** on a listing to grey it out. Click **Ignored (undo)** to bring it back.
-- **Map:** pins for ignored listings turn grey. Click a pin to ignore or restore its listing from the popup. A pin shared by several listings turns grey once all of them are ignored.
-- **Property page:** use the button in the bottom-left corner.
-- **See everything you've ignored:** click the extension's toolbar icon (it may be under the puzzle-piece menu). **Restore** removes a listing from the list.
+**Changed your mind?** Click **Ignored (undo)** on the property.
 
-## Good to know
+**Want to see everything you've ignored?** Click the puzzle piece at the top right of Chrome, then **Trade Me Listing Blocker**. Click **Restore** next to a property to stop ignoring it.
 
-- Your ignored list is stored only in your browser. It doesn't sync, and removing the extension deletes it.
-- Listings are ignored by ID, so a property that is relisted under a new ID shows up as normal again.
-- Map pins are matched to listings using Trade Me's internal page structure. If that changes, pins may stop turning grey.
+## Common questions
 
-## Development
+**Why is an ignored property showing up as normal again?**
+The agent has probably taken it down and listed it again. Trade Me treats that as a brand new listing, so you'll need to ignore it again.
+
+**Why is a pin still green after I ignored a property?**
+Several properties can share one pin, such as flats in the same building. It turns grey once you've ignored all of them.
+
+**Can anyone see what I've ignored?**
+No. Your list is saved only in Chrome on your computer. That also means it won't appear on your other devices, and it's deleted if you remove the add-on.
+
+**How do I get a newer version?**
+Download it again and copy the new files over the old ones, in the same folder. Then go to `chrome://extensions`, click the round arrow on Trade Me Listing Blocker, and refresh Trade Me.
+
+**It stopped working. What happened?**
+Trade Me may have changed their website. Try getting the newest version, or [report the problem here](https://github.com/dbedggood/trademe-listing-blocker/issues).
+
+## For developers
 
 ```bash
 npm install && npx playwright install chromium && npm test
 ```
 
-Tests run against a synthetic page, not the live site.
-
-## Licence
-
-[MIT](LICENSE)
+Tests run against a synthetic page, not the live site. Requires Chrome 111 or later. Licensed under [MIT](LICENSE).
