@@ -2,10 +2,12 @@
   const PREFIX = 'ignored:'; // one storage key per listing, so tabs can't overwrite each other
   const PROPERTY_PAGE = /^\/(a\/)?property(\/|$)/;
   const LISTING_PATH = /^\/(?:a\/)?property\/.*\/listing\/(\d+)(?:\/|$)/;
+  const PIN = 'tm-core-marker-dropdown';
   // A listing card never contains these; reaching one means we climbed too far.
-  const PAGE_CHROME = 'h1, form, nav, header, footer, main, input:not([type=checkbox])';
+  const PAGE_CHROME = `h1, form, nav, header, footer, main, select, input:not([type=checkbox]), tm-core-map, cdk-virtual-scroll-viewport, ${PIN}, .tm-core-marker-dropdown__icon`;
 
   const ignored = new Set();
+  const searches = []; // recent search results as [{ id, x, y }], newest first
   let scheduled = false;
 
   const pathId = (path) => path.match(LISTING_PATH)?.[1];
@@ -35,17 +37,13 @@
   function describe(card, link) {
     const source = card.querySelector('h2, h3, h4, [role=heading]') ?? link;
     const title = source.textContent.replace(/\s+/g, ' ').trim().slice(0, 150);
-    return { title, url: link.origin + link.pathname, ignoredAt: Date.now() };
+    return { title, url: link.origin + link.pathname };
   }
 
-  async function toggle(card, button) {
-    // Resolve at click time: the site may have reused this element for another listing.
-    const link = listingLinks(card)[0];
-    if (!link) return;
-    const id = linkId(link);
+  async function toggle(id, details, button) {
     try {
       if (ignored.has(id)) await chrome.storage.local.remove(PREFIX + id);
-      else await chrome.storage.local.set({ [PREFIX + id]: describe(card, link) });
+      else await chrome.storage.local.set({ [PREFIX + id]: { ...details, ignoredAt: Date.now() } });
     } catch (err) {
       // Typically the extension was updated while this page was open.
       console.error('Trade Me Listing Blocker:', err);
@@ -54,17 +52,32 @@
     }
   }
 
-  function addButton(card) {
+  function createButton(className, onClick) {
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = 'tmlb-toggle';
+    button.className = className;
     button.addEventListener('click', (event) => {
       event.preventDefault();
       event.stopPropagation();
-      toggle(card, button);
+      onClick(button);
+    });
+    return button;
+  }
+
+  function addButton(card) {
+    const button = createButton('tmlb-toggle', () => {
+      // Resolve at click time: the site may have reused this element for another listing.
+      const link = listingLinks(card)[0];
+      if (link) toggle(linkId(link), describe(card, link), button);
     });
     card.append(button);
     return button;
+  }
+
+  // Writing unconditionally would retrigger the MutationObserver forever.
+  function setLabel(button, isIgnored) {
+    const label = isIgnored ? 'Ignored (undo)' : 'Ignore';
+    if (button.textContent !== label) button.textContent = label;
   }
 
   function mark(card, id) {
@@ -72,9 +85,7 @@
     card.setAttribute('data-tmlb-card', id);
     card.toggleAttribute('data-tmlb-ignored', isIgnored);
     const button = card.querySelector(':scope > .tmlb-toggle') ?? addButton(card);
-    const label = isIgnored ? 'Ignored (undo)' : 'Ignore';
-    // Writing unconditionally would retrigger the MutationObserver forever.
-    if (button.textContent !== label) button.textContent = label;
+    setLabel(button, isIgnored);
   }
 
   function clear(card) {
@@ -83,11 +94,100 @@
     card.querySelector(':scope > .tmlb-toggle')?.remove();
   }
 
+  // The button for the listing whose own page is open.
+  function updatePageButton() {
+    const id = pathId(location.pathname);
+    let button = document.querySelector('.tmlb-page-toggle');
+    if (!id || !document.body) return button?.remove();
+    if (!button) {
+      button = createButton('tmlb-page-toggle', () => {
+        const title = document.querySelector('h1')?.textContent.replace(/\s+/g, ' ').trim() ?? '';
+        toggle(pathId(location.pathname), { title, url: location.origin + location.pathname }, button);
+      });
+      document.body.append(button);
+    }
+    button.toggleAttribute('data-tmlb-ignored', ignored.has(id));
+    setLabel(button, ignored.has(id));
+  }
+
+  // Google Maps lays pins out in Web Mercator, so pixels are a scale and offset
+  // away from these units (y grows downwards in both).
+  function project(lat, lng) {
+    const rad = Math.PI / 180;
+    return { x: lng * rad, y: -Math.log(Math.tan(Math.PI / 4 + (lat * rad) / 2)) };
+  }
+
+  function groupByLocation(listings) {
+    const groups = new Map();
+    for (const [id, lat, lng] of listings) {
+      const key = `${lat},${lng}`;
+      if (!groups.has(key)) groups.set(key, { ...project(lat, lng), ids: [] });
+      groups.get(key).ids.push(id);
+    }
+    return [...groups.values()];
+  }
+
+  function bounds(points) {
+    const xs = points.map((p) => p.x);
+    const ys = points.map((p) => p.y);
+    const x = Math.min(...xs);
+    const y = Math.min(...ys);
+    return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
+  }
+
+  // Returns the group at each pin, or null unless every pin lines up with one.
+  // Position, not DOM order: the site reuses pins between searches.
+  function matchPins(pins, groups) {
+    if (!pins.length || pins.length !== groups.length) return null;
+    const from = bounds(groups);
+    const to = bounds(pins);
+    const scale = from.width > from.height ? to.width / from.width
+      : from.height ? to.height / from.height : 0;
+    const placed = groups.map((g) => ({
+      ids: g.ids,
+      x: (g.x - from.x) * scale + to.x,
+      y: (g.y - from.y) * scale + to.y,
+    }));
+    const matches = [];
+    for (const pin of pins) {
+      let best;
+      let bestDistance = 1; // px
+      for (const group of placed) {
+        const distance = Math.hypot(group.x - pin.x, group.y - pin.y);
+        if (distance < bestDistance) [best, bestDistance] = [group, distance];
+      }
+      if (!best) return null;
+      matches.push(best);
+    }
+    return matches;
+  }
+
+  function updatePins() {
+    const elements = [...document.querySelectorAll(PIN)];
+    if (!elements.length) return;
+    const pins = elements.map((el) => ({
+      x: parseFloat(el.style.left),
+      y: parseFloat(el.style.top),
+    }));
+    let matches = null;
+    for (const groups of searches) {
+      matches = matchPins(pins, groups);
+      if (matches) break;
+    }
+    elements.forEach((el, i) => {
+      // A pin can stand for several listings, e.g. flats in one building.
+      el.toggleAttribute('data-tmlb-ignored-pin',
+        matches?.[i].ids.every((id) => ignored.has(id)) ?? false);
+    });
+  }
+
   function scan() {
     scheduled = false;
+    updatePageButton();
+    updatePins();
     const cards = new Map();
     if (PROPERTY_PAGE.test(location.pathname)) {
-      const currentId = pathId(location.pathname); // never ignore the listing being viewed
+      const currentId = pathId(location.pathname); // has its own button
       const seen = new Set();
       for (const link of listingLinks(document)) {
         const id = linkId(link);
@@ -110,6 +210,42 @@
     requestAnimationFrame(scan);
   }
 
+  function addSearch(listings) {
+    searches.unshift(groupByLocation(listings));
+    searches.length = Math.min(searches.length, 20); // the site can go back to a cached search
+    schedule();
+  }
+
+  // On a full page load the results are server-rendered into the page's state,
+  // so there is no request for search-results.js to see.
+  function readServerState() {
+    const json = document.getElementById('frend-state')?.textContent;
+    if (!json) return;
+    try {
+      const { search, listing } = JSON.parse(json).NGRX_STATE;
+      const details = listing.cachedSearchResults.entities;
+      for (const { item } of Object.values(search.entities)) {
+        addSearch((item?.list ?? [])
+          .map((id) => [String(id), details[id]?.item?.geographicLocation])
+          .filter(([, location]) => location)
+          .map(([id, { latitude, longitude }]) => [id, latitude, longitude]));
+      }
+    } catch (err) {
+      console.warn('Trade Me Listing Blocker: could not read search results from the page', err);
+    }
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', readServerState);
+  } else {
+    readServerState();
+  }
+
+  window.addEventListener('message', ({ source, origin, data }) => {
+    if (source !== window || origin !== location.origin || data?.type !== 'tmlb-search-results') return;
+    addSearch(data.listings);
+  });
+
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return;
     for (const [key, { newValue }] of Object.entries(changes)) {
@@ -126,11 +262,14 @@
       if (key.startsWith(PREFIX)) ignored.add(key.slice(PREFIX.length));
     }
     // Trade Me is a single-page app: results and links change without a page load.
-    new MutationObserver(schedule).observe(document, {
+    // Style changes only matter on pins, which are positioned after being added.
+    new MutationObserver((records) => {
+      if (records.some((r) => r.attributeName !== 'style' || r.target.matches(PIN))) schedule();
+    }).observe(document, {
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ['href'],
+      attributeFilter: ['href', 'style'],
     });
     schedule();
   });
